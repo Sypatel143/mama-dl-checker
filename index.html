@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAMA SLP Driver Entry Checker</title>
+
+<style>
+body {
+  font-family: Arial;
+  text-align: center;
+  color: white;
+  margin: 0;
+  background: linear-gradient(rgba(0,0,0,0.8), rgba(0,0,0,0.8)),
+  url('https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da');
+  background-size: cover;
+}
+
+h1 { color: orange; }
+
+input {
+  padding: 10px;
+  margin: 10px;
+  width: 250px;
+  border-radius: 5px;
+  border: none;
+}
+
+button {
+  padding: 10px;
+  margin: 5px;
+  border-radius: 5px;
+  border: none;
+  cursor: pointer;
+}
+
+table {
+  width: 95%;
+  margin: auto;
+  border-collapse: collapse;
+  margin-top: 20px;
+}
+
+th {
+  background: orange;
+  padding: 10px;
+}
+
+td {
+  padding: 8px;
+  background: rgba(255,255,255,0.1);
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>🚛 MAMA SLP Driver Entry Checker</h1>
+
+<input id="vehicle" placeholder="Vehicle Number">
+<input id="dl" placeholder="License Number">
+
+<div id="status"></div>
+<div>Entries (Last 4 Hours): <span id="count">0</span></div>
+
+<button onclick="exportData()">📁 Export</button>
+<button id="soundBtn" onclick="toggleSound()">🔊 Sound ON</button>
+
+<table>
+<thead>
+<tr>
+<th>Vehicle</th>
+<th>DL</th>
+<th>Driver</th>
+<th>Lane</th>
+<th>Purpose</th>
+<th>Phone</th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody id="data"></tbody>
+</table>
+
+<script>
+
+let allData = [];
+let soundOn = true;
+let lastDuplicateDL = "";
+
+// 🔊 sound
+function playBeep(){
+  if(!soundOn) return;
+  let audio = new Audio("https://www.soundjay.com/buttons/sounds/beep-07.mp3");
+  audio.play();
+}
+
+// 🔁 AUTO REFRESH
+setInterval(loadData, 5000);
+
+// 🔹 INITIAL LOAD
+loadData();
+
+function loadData(){
+  fetch("https://script.google.com/macros/s/AKfycbxdzuG-GIzjCJpLXMvXS8Pje-iTgkZ6CSFDkcIwRee7IyNYuakoIIjZ33laDxMrfNC1Qw/exec")
+    .then(res => res.json())
+    .then(data => {
+      allData = data;
+      filterData();
+    })
+    .catch(()=>{
+      document.getElementById("status").innerText = "❌ Data load error";
+    });
+}
+
+// 🔍 SEARCH
+document.getElementById("vehicle").addEventListener("input", filterData);
+document.getElementById("dl").addEventListener("input", filterData);
+
+// 🔥 FILTER
+function filterData(){
+
+let v = document.getElementById("vehicle").value.toLowerCase().trim();
+let d = document.getElementById("dl").value.toLowerCase().trim();
+
+let now = Date.now();
+
+let filtered = allData.filter(item => {
+
+  let t = Number(item.time);
+  if(!t) return false;
+
+  let diff = (now - t) / (1000*60*60);
+  if(diff > 4 || diff < 0) return false;
+
+  let vm = v ? item.vehicle.toLowerCase().includes(v) : false;
+  let dm = d ? item.dl.toLowerCase().includes(d) : false;
+
+  if(!v && !d) return true;
+
+  return vm || dm;
+});
+
+// 🔥 duplicate DL
+checkDuplicate(filtered);
+
+// status
+document.getElementById("status").innerText =
+  filtered.length ? "✅ Found" : "❌ Not Found";
+
+document.getElementById("count").innerText = filtered.length;
+
+showData(filtered, v, d);
+
+}
+
+// 🔥 DUPLICATE ALERT
+function checkDuplicate(data){
+
+let seen = {};
+let dup = null;
+
+data.forEach(i=>{
+  if(seen[i.dl]) dup = i.dl;
+  seen[i.dl] = true;
+});
+
+if(dup && dup !== lastDuplicateDL){
+  lastDuplicateDL = dup;
+  playBeep();
+}
+
+}
+
+// 🔹 SHOW DATA
+function showData(data, v="", d=""){
+
+let html = "";
+
+data.sort((a,b)=>{
+  let aM = (v && a.vehicle.toLowerCase().includes(v)) || (d && a.dl.toLowerCase().includes(d));
+  let bM = (v && b.vehicle.toLowerCase().includes(v)) || (d && b.dl.toLowerCase().includes(d));
+  return bM - aM;
+});
+
+data.forEach(item => {
+
+let vehicle = item.vehicle;
+let dl = item.dl;
+
+if(v) vehicle = vehicle.replace(new RegExp(v,"gi"), m=>`<span style="background:yellow;color:black">${m}</span>`);
+if(d) dl = dl.replace(new RegExp(d,"gi"), m=>`<span style="background:yellow;color:black">${m}</span>`);
+
+let highlight =
+  (v && item.vehicle.toLowerCase().includes(v)) ||
+  (d && item.dl.toLowerCase().includes(d))
+  ? "style='background:lime;color:black;font-weight:bold;'"
+  : "";
+
+html += `
+<tr ${highlight}>
+<td>${vehicle}</td>
+<td>${dl}</td>
+<td>${item.driver}</td>
+<td>${item.lane}</td>
+<td>${item.purpose}</td>
+<td>${item.phone}</td>
+<td>${new Date(Number(item.time)).toLocaleString()}</td>
+</tr>
+`;
+
+});
+
+document.getElementById("data").innerHTML = html;
+
+}
+
+// 🔊 SOUND TOGGLE
+function toggleSound(){
+  soundOn = !soundOn;
+  document.getElementById("soundBtn").innerText =
+    soundOn ? "🔊 Sound ON" : "🔇 Sound OFF";
+}
+
+// 📁 EXPORT
+function exportData(){
+
+let csv = "Vehicle,DL,Driver,Lane,Purpose,Phone,Time\n";
+
+allData.forEach(i=>{
+  csv += `${i.vehicle},${i.dl},${i.driver},${i.lane},${i.purpose},${i.phone},${new Date(Number(i.time)).toLocaleString()}\n`;
+});
+
+let blob = new Blob([csv], {type:"text/csv"});
+let a = document.createElement("a");
+a.href = URL.createObjectURL(blob);
+a.download = "entries.csv";
+a.click();
+
+}
+
+</script>
+
+</body>
+</html>
